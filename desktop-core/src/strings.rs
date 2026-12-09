@@ -68,9 +68,29 @@ pub fn text(lang: &str, key: &str, n: Option<usize>) -> String {
 
 /// The text for `key`, with each `{name}` replaced by its value.
 pub fn fill(lang: &str, key: &str, vars: &[(&str, &str)]) -> String {
-    vars.iter().fold(text(lang, key, None), |s, (name, value)| {
-        s.replace(&format!("{{{name}}}"), value)
-    })
+    let template = text(lang, key, None);
+    let mut output = String::with_capacity(template.len());
+    let mut rest = template.as_str();
+
+    while let Some(open) = rest.find('{') {
+        output.push_str(&rest[..open]);
+        rest = &rest[open..];
+        let Some(close) = rest.find('}') else {
+            output.push_str(rest);
+            return output;
+        };
+
+        let name = &rest[1..close];
+        if let Some((_, value)) = vars.iter().find(|(candidate, _)| *candidate == name) {
+            output.push_str(value);
+        } else {
+            output.push_str(&rest[..=close]);
+        }
+        rest = &rest[close + 1..];
+    }
+
+    output.push_str(rest);
+    output
 }
 
 #[cfg(test)]
@@ -142,6 +162,26 @@ mod tests {
         assert_eq!(
             fill("en", "tray.engine", &[("name", "Docker")]),
             "Engine: Docker"
+        );
+    }
+
+    #[test]
+    fn inserted_translation_values_are_literal() {
+        assert_eq!(
+            fill(
+                "en",
+                "tutorial.installConfirm",
+                &[("title", "Practice {file}"), ("file", "lesson.podbag")],
+            ),
+            "Install Practice {file} from lesson.podbag?"
+        );
+        assert_eq!(
+            fill(
+                "en",
+                "tutorial.installConfirm",
+                &[("title", "Practice files"), ("file", "lesson.podbag")],
+            ),
+            "Install Practice files from lesson.podbag?"
         );
     }
 }
